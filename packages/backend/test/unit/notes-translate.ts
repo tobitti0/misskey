@@ -12,6 +12,7 @@ import type { NoteEntityService } from '@/core/entities/NoteEntityService.js';
 import type { GetterService } from '@/server/api/GetterService.js';
 import type { HttpRequestService } from '@/core/HttpRequestService.js';
 import type { RoleService } from '@/core/RoleService.js';
+import type { Packed } from '@/misc/json-schema.js';
 import type { MiLocalUser } from '@/models/User.js';
 import type { MiMeta, MiNote } from '@/models/_.js';
 
@@ -43,6 +44,7 @@ describe('notes/translate', () => {
 		roles = mockDeep<RoleService>();
 		roles.getUserPolicies.mockResolvedValue({ canUseTranslator: true } as Awaited<ReturnType<RoleService['getUserPolicies']>>);
 		notes.isVisibleForMe.mockResolvedValue(true);
+		notes.pack.mockResolvedValue(mockDeep<Packed<'Note'>>({ isHidden: false }));
 		getter.getNote.mockResolvedValue(mockDeep<MiNote>({ id: 'note1', text: 'Hello', cw: 'Warning' }));
 		http.send.mockImplementation(async () => new Response(JSON.stringify({
 			translations: [{ detected_source_language: 'EN', text: '注意\n-----\nこんにちは' }],
@@ -119,16 +121,27 @@ describe('notes/translate', () => {
 		expect(http.send).not.toHaveBeenCalled();
 	});
 
-	it('reuses a translation but checks visibility, policy and note existence on every request', async () => {
+	it.each(['deepl', 'openai'])('checks visibility, policy and note existence before reading the %s cache', async (provider) => {
+		vi.stubEnv('MISSKEY_TRANSLATION_PROVIDER', provider);
+		if (provider === 'openai') {
+			http.send.mockResolvedValue(new Response(JSON.stringify({
+				status: 'completed',
+				output: [{ type: 'message', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: 'こんにちは' }] }],
+			})));
+		}
 		await exec();
 		await exec();
 		expect(http.send).toHaveBeenCalledTimes(1);
+		redis.get.mockClear();
+		notes.pack.mockResolvedValueOnce(mockDeep<Packed<'Note'>>({ isHidden: true }));
+		await expect(exec()).rejects.toMatchObject({ code: 'CANNOT_TRANSLATE_INVISIBLE_NOTE' });
 		notes.isVisibleForMe.mockResolvedValueOnce(false);
 		await expect(exec()).rejects.toMatchObject({ code: 'CANNOT_TRANSLATE_INVISIBLE_NOTE' });
 		roles.getUserPolicies.mockResolvedValueOnce({ canUseTranslator: false } as Awaited<ReturnType<RoleService['getUserPolicies']>>);
 		await expect(exec()).rejects.toMatchObject({ code: 'UNAVAILABLE' });
 		getter.getNote.mockRejectedValueOnce({ id: '9725d0ce-ba28-4dde-95a7-2cbb2c15de24' });
 		await expect(exec()).rejects.toMatchObject({ code: 'NO_SUCH_NOTE' });
+		expect(redis.get).not.toHaveBeenCalled();
 		expect(http.send).toHaveBeenCalledTimes(1);
 	});
 

@@ -1,4 +1,4 @@
-FROM node:26.4.0-trixie
+FROM node:26.13.1-trixie
 WORKDIR /misskey
 COPY . .
 RUN node -p "require('./package.json').packageManager" | xargs npm install -g
