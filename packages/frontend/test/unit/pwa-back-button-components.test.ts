@@ -123,6 +123,27 @@ describe('PWA back integration with windows and modals', () => {
 		expect(showExit).not.toHaveBeenCalled();
 	});
 
+	test('a manually shown modal takes Back from a history window each time it opens', async () => {
+		enableWindowHistory();
+		const visible = ref(false);
+		const dismiss = vi.fn(() => { visible.value = false; });
+		mountContent(() => h('div', [
+			h(MkPageWindow, { initialPath: '/posts/1' }),
+			h(MkModal, { preferType: 'dialog', manualShowing: visible.value, onEsc: dismiss }, () => h('div', 'draft')),
+		]));
+		await nextTick();
+		for (let i = 0; i < 2; i++) {
+			const previousWatcher = watcher;
+			visible.value = true;
+			await nextTick();
+			expect(watcher).not.toBe(previousWatcher);
+			await pressBack();
+			expect(visible.value).toBe(false);
+		}
+		expect(dismiss).toHaveBeenCalledTimes(2);
+		expect(routers[0].getCurrentFullPath()).toBe('/posts/1');
+	});
+
 	test('menus with no Escape handler receive their background dismissal event', async () => {
 		const dismiss = vi.fn();
 		mountContent(() => h(MkModal, { preferType: 'dialog', onClick: dismiss }, () => h('div')));

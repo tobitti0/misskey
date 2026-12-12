@@ -118,7 +118,7 @@ let currentScrollLeft = contentsOffset.value;
 
 function onResize() {
 	screenWidth.value = window.innerWidth;
-	scrollToCurrentIndex();
+	scrollToCurrentIndex(prefer.s.animation);
 }
 
 window.addEventListener('resize', onResize, { passive: true });
@@ -133,11 +133,11 @@ function onHorizontalSwipe(offset: number) {
 	}
 }
 
-function scrollToCurrentIndex() {
+function scrollToCurrentIndex(withAnimation = true) {
 	const targetOffset = currentIndex.value * -screenWidth.value;
 	currentScrollLeft = targetOffset;
 
-	if (!prefer.s.animation || contentsOffset.value === targetOffset) {
+	if (!withAnimation || contentsOffset.value === targetOffset) {
 		enableSlideTransition.value = false;
 		contentsOffset.value = targetOffset;
 		return;
@@ -212,13 +212,14 @@ onMounted(() => {
 	watch([showing], ([showing]) => {
 		if (showing === true) {
 			if (rootEl.value != null) {
-				const { release } = focusTrap(rootEl.value);
+				const { release } = focusTrap(rootEl.value, { zIndex });
 
 				releaseFocusTrap = release;
 				rootEl.value.focus();
 			}
 		} else {
 			releaseFocusTrap?.();
+			releaseFocusTrap = null;
 		}
 	}, { immediate: true });
 
@@ -241,6 +242,7 @@ const keymap = {
 } as const satisfies Keymap;
 
 onBeforeUnmount(() => {
+	releaseFocusTrap?.();
 	items.clear();
 	window.removeEventListener('resize', onResize);
 	window.removeEventListener('popstate', onPopState);
